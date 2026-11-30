@@ -329,7 +329,7 @@ filtered candidates at the end). Each object MUST have:
 - "scores": array of 5 integers (one per competency) — empty array [] for filtered candidates
 - "competency_labels": array of 5 strings (competency names) — empty array [] for filtered candidates
 - "shortlisted": true if overall >= 65 AND filtered is false, else false
-- "summary": for eligible candidates: 2-3 sentence fit summary; for filtered: one sentence why they don't meet minimum requirements
+- "summary": for eligible candidates: 2-3 sentences that MUST reference specific role requirements from the JD and competencies — name the actual competency areas, relevant experience, and concrete evidence from the CV (organisations worked at, programmes managed, outcomes achieved). Do NOT write generic sentences like "has strong communication skills". For filtered: one sentence citing the specific minimum requirement they fail.
 - "strengths": array of 2-4 short strings — empty [] for filtered candidates
 - "gaps": array of 1-3 gap strings (for filtered, list the critical missing requirements)
 - "flag": one-sentence verification note, or null
@@ -950,6 +950,61 @@ def load_salary_from_manifest(service) -> dict:
         return {}
 
 
+def load_manifest_map(service) -> dict:
+    """Return {candidate_id: {salary, drive_url, cv_file_name}} from the most-recent manifest CSV."""
+    import csv as _csv
+    folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")
+    if not folder_id:
+        return {}
+    try:
+        from googleapiclient.http import MediaIoBaseDownload as _DL
+        r = service.files().list(
+            q=f"'{folder_id}' in parents and name contains 'Manifest' and trashed=false",
+            fields="files(id,name,createdTime,mimeType)",
+            orderBy="createdTime desc", pageSize=20,
+            supportsAllDrives=True, includeItemsFromAllDrives=True,
+        ).execute()
+        files = r.get("files", [])
+        files.sort(key=lambda f: f.get("createdTime", ""), reverse=True)
+        if not files:
+            return {}
+        # Use the newest manifest that has Candidate_ID column
+        for manifest_file in files:
+            fid = manifest_file["id"]
+            mime = manifest_file.get("mimeType", "")
+            buf = io.BytesIO()
+            if "vnd.google-apps" in mime:
+                req = service.files().export_media(fileId=fid, mimeType="text/csv")
+            else:
+                req = service.files().get_media(fileId=fid, supportsAllDrives=True)
+            dl = _DL(buf, req)
+            while True:
+                _, done = dl.next_chunk()
+                if done:
+                    break
+            buf.seek(0)
+            reader = _csv.DictReader(io.TextIOWrapper(buf, encoding="utf-8-sig"))
+            rows = list(reader)
+            if not rows or "Candidate_ID" not in (rows[0].keys()):
+                continue
+            mapping = {}
+            for row in rows:
+                cid = (row.get("Candidate_ID") or "").strip()
+                if not cid:
+                    continue
+                mapping[cid] = {
+                    "salary": (row.get("Current_Salary") or "").strip(),
+                    "drive_url": (row.get("Drive_URL") or "").strip(),
+                    "cv_file_name": (row.get("CV_File_Name") or "").strip(),
+                }
+            if mapping:
+                return mapping
+        return {}
+    except Exception as exc:
+        print(f"[load_manifest_map] error: {exc}")
+        return {}
+
+
 def load_manifest_date_map(service) -> dict:
     """Return {cv_file_name: attachment_created_time_iso} from all manifest CSVs in Drive."""
     import csv as _csv
@@ -1220,16 +1275,20 @@ async def drive_screen(body: DriveScreenBody, qs_token: Optional[str] = Cookie(d
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not parse Claude response: {e}\n\n{raw[:500]}")
 
-    # Overlay salary from Drive manifest (Zoho data, more reliable than CV text extraction)
-    salary_map = load_salary_from_manifest(service)
-    if salary_map:
+    # Overlay salary and drive_url from manifest (Zoho data, more reliable than CV text extraction)
+    manifest_map = load_manifest_map(service)
+    if manifest_map:
         for r in results:
             fname = r.get("filename", "")
             # Filename format: {candidate_id}_{position}_{name}_{file}
             cid = fname.split("_")[0] if fname else ""
-            if cid and cid in salary_map:
-                r["current_salary"] = salary_map[cid]
-                r["salary_source"] = "zoho"
+            if cid and cid in manifest_map:
+                entry = manifest_map[cid]
+                if entry.get("salary") and not r.get("current_salary"):
+                    r["current_salary"] = entry["salary"]
+                    r["salary_source"] = "zoho"
+                if entry.get("drive_url") and not r.get("drive_url"):
+                    r["drive_url"] = entry["drive_url"]
 
     # Auto-save screening results so stats are populated
     if results and body.role_title:
