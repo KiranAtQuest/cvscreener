@@ -986,16 +986,30 @@ textarea { min-height: 140px; line-height: 1.5; }
       <div class="setup-section">
         <div class="setup-section-title">Job Description</div>
 
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap">
-          <div id="jd-drive-note" class="jd-optional-note" style="display:none">
-            ℹ In Drive mode the JD is optional — the role name is used as context. Add a JD below if you have one.
-          </div>
-          <div style="flex:1"></div>
-          <label class="btn-sm outline" style="cursor:pointer;font-size:12px;padding:6px 14px;margin:0;flex-shrink:0">
-            ⬆ Upload JD
+        <div id="jd-drive-note" class="jd-optional-note" style="display:none;margin-bottom:10px">
+          ℹ In Drive mode the JD is optional — the role name is used as context. Add a JD below if you have one.
+        </div>
+
+        <!-- Two-column: Upload + Previously used side by side -->
+        <div style="display:flex;gap:14px;margin-bottom:16px;align-items:flex-start;flex-wrap:wrap">
+          <!-- Upload JD card -->
+          <label style="flex:1;min-width:140px;display:flex;align-items:center;gap:10px;padding:12px 16px;border:1.5px dashed var(--border);border-radius:10px;cursor:pointer;transition:border-color .15s;background:var(--light)" onmouseover="this.style.borderColor='var(--blue)'" onmouseout="this.style.borderColor='var(--border)'">
+            <span style="font-size:22px">📄</span>
+            <div>
+              <div style="font-size:13px;font-weight:700;color:var(--navy)">Upload JD</div>
+              <div style="font-size:11px;color:var(--grey)">PDF, DOCX, DOC, TXT</div>
+            </div>
             <input type="file" id="jd-file-input" accept=".pdf,.doc,.docx,.txt" style="display:none" onchange="uploadJD(event)">
           </label>
+
+          <!-- Previously used JDs card -->
+          <div style="flex:2;min-width:200px;border:1.5px solid var(--border);border-radius:10px;overflow:hidden">
+            <div style="padding:10px 14px;background:var(--light);border-bottom:1px solid var(--border);font-size:12px;font-weight:700;color:var(--grey);letter-spacing:.3px">PREVIOUSLY USED JDs</div>
+            <div id="past-jd-inner" class="past-jd-list" style="max-height:160px;overflow-y:auto;padding:8px 10px"></div>
+            <div id="past-jd-empty" style="font-size:12px;color:var(--grey);padding:12px 14px;display:none">No saved JDs yet. Save a JD after screening to reuse it.</div>
+          </div>
         </div>
+
         <div id="jd-upload-status" style="font-size:12px;color:var(--grey);margin-bottom:8px;min-height:16px"></div>
         <div style="margin-bottom:12px">
           <label>Role Title</label>
@@ -1005,16 +1019,8 @@ textarea { min-height: 140px; line-height: 1.5; }
           </div>
         </div>
         <label for="jd-input">Job Description</label>
-        <textarea id="jd-input" placeholder="Paste the full job description here, or upload a file above…" rows="7" oninput="onJdChange()"></textarea>
+        <textarea id="jd-input" placeholder="Paste the full job description here, or upload a file above…" rows="6" oninput="onJdChange()"></textarea>
 
-        <!-- Past JDs -->
-        <button class="past-jds-toggle" id="past-jds-toggle" onclick="togglePastJds()">
-          <span id="past-jds-toggle-icon">▸</span> Previously used JDs
-        </button>
-        <div id="past-jd-list" style="display:none">
-          <div id="past-jd-inner" class="past-jd-list"></div>
-          <div id="past-jd-empty" style="font-size:12px;color:var(--grey);padding:8px 0;display:none">No saved JDs yet. After screening, save the JD for reuse.</div>
-        </div>
         <div style="margin-top:10px;display:flex;justify-content:flex-end">
           <button class="btn-sm outline" onclick="saveCurrentJd()" id="save-jd-btn" style="font-size:12px;display:none">💾 Save this JD</button>
         </div>
@@ -1898,6 +1904,7 @@ async function uploadJD(e) {
     onJdChange();
     status.textContent = "✓ Loaded: " + file.name;
     status.style.color = "var(--green)";
+    detectCompetencies();
   } catch(e) {
     status.textContent = "❌ " + e.message;
     status.style.color = "var(--danger-red)";
@@ -2711,12 +2718,16 @@ function candidateCardHTML(r, isFiltered, cardIdx) {
         <div class="cc-meta">
           ${r.years != null ? `<span>⏱ ${r.years} yrs</span>` : ""}
           ${r.location ? `<span>📍 ${r.location}</span>` : ""}
-          ${displaySalary ? `<span style="background:#E8F5EC;color:#1B6E2E;padding:2px 8px;border-radius:10px;font-weight:600;font-size:11px;border:1px solid #A5D6A7" title="${r.salary_source === 'zoho' ? 'From Zoho — as entered' : 'From CV or Zoho'}">💰 ${displaySalary}</span>` : ""}
           ${isFiltered ? `<span style="color:var(--grey)">⛔ Below threshold</span>` : ""}
         </div>
       </div>
     </div>
     <div class="cc-summary">${(r.summary||"").slice(0,120)}${(r.summary||"").length>120?"…":""}</div>
+    ${!isFiltered ? `<div class="cc-salary-row" style="margin:6px 14px 2px;padding:8px 12px;border-radius:8px;background:${displaySalary ? '#E8F5EC' : 'var(--light)'};border:1px solid ${displaySalary ? '#A5D6A7' : 'var(--border)'};font-size:13px;font-weight:${displaySalary ? '700' : '400'};color:${displaySalary ? '#1B6E2E' : 'var(--grey)'};display:flex;align-items:center;gap:6px">
+      ${displaySalary
+        ? `💰 ${displaySalary}${r.salary_source === 'zoho' ? '<span style="font-size:10px;font-weight:400;margin-left:4px;opacity:.7">(Zoho)</span>' : ''}`
+        : `<span style="font-size:12px">Salary data not available</span>`}
+    </div>` : ""}
     ${!isFiltered ? `<div class="cc-footer" onclick="event.stopPropagation()">
       <button class="cc-action ${slClass}" onclick="toggleDecision(${realIdx},'shortlist',event)">
         ${dec === true ? "✓ Shortlisted" : "Shortlist"}
@@ -3079,9 +3090,8 @@ function pickJd(id) {
   document.getElementById("jd-input").value = jd.jd_text || "";
   if (jd.role_title) document.getElementById("role-title").value = jd.role_title;
   onJdChange();
-  document.getElementById("past-jd-list").style.display = "none";
-  document.getElementById("past-jds-toggle-icon").textContent = "▸";
   showToast("JD loaded");
+  detectCompetencies();
 }
 
 async function saveCurrentJd() {
